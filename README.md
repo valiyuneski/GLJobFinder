@@ -135,6 +135,7 @@ Private pieces, roughly in pipeline order:
 | `searchTask()` | Runs the result pages of one site/query: fills the URL template, follows `{start}` paging while the site supports it, stops after 10 pages, when the page adds nothing new, or at `maxPerQuery` candidates; then hands them to `scanPostings()`. |
 | `fill()` | Substitutes `{q}`, `{qslug}`, `{plz}`, `{km}`, `{mi}`, `{start}`. |
 | `candidatesFor()` / `jobLinks()` / `isJobLink()` | Extract and filter links: must stay on the site's host, must look like a job URL, and must not be login/legal/salary pages. LinkedIn job URLs are stripped of tracking query strings. |
+| `scanListingPage()` / `classText()` | For `listingOnly` boards (Jobworld): the result cards already carry title, company and date, and the posting links are CAPTCHA-protected, so each card becomes a job directly instead of opening the posting. |
 | `add()` | Inserts a job once, even if several queries find it simultaneously, and forwards it to `onJob`. |
 | `scanPostings()` | Opens every candidate with a 4-thread pool (`work` vector + condition variable, `busy`/`next` counters). A page whose `<title>` looks like a result list is not skipped: its links are queued for further checking, up to depth 2 and a page budget of `max(2 × maxPerQuery, 30)`. Real postings go to `evaluatePage()`. |
 | `evaluatePage()` | Parses schema.org `JobPosting` JSON-LD (title, company, company URL, date) with a title/tag fallback, rejects result-list pages, applies the word rules, and triggers company verification. |
@@ -169,11 +170,12 @@ Plain configuration values, no behaviour.
 
 - `Site` – `name` (UI label), `host` (link filter), `urlTemplate` (search URL with
   placeholders), `pageStep` (0 = one result page, otherwise the `{start}` step,
-  e.g. 10 for LinkedIn) and `enabled`.
+  e.g. 10 for LinkedIn), `enabled` and `listingOnly` (read jobs from the result
+  page, for boards whose postings cannot be opened automatically, e.g. Jobworld).
 - `Settings` – the site list plus `must`, `exclude`, `matchAll`, `onlyVerified`,
   `plz`, `km` and `maxPerQuery` (default 25 postings per site/query).
 - `defaultSites()` – the eight built-in boards: LinkedIn (guest API), StepStone,
-  Jobware, Jobworld, Jobsora, Heise Jobs, Jobtensor, DevJobs.
+  Jobware, Jobworld (result list only), Jobsora, Heise Jobs, Jobtensor, DevJobs.
 
 Job boards change their URL schemes regularly. If a site returns nothing, run the
 search in a browser and adapt its template here.

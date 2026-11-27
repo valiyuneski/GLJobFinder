@@ -124,10 +124,11 @@ private:
     void searchTask(const Site& site, const std::string& q) {
         std::vector<Link> cands;
         std::set<std::string> urls;
+        int listed = 0;
         for (int page = 0;; ++page) {
             if (*cancel_) return;
             if (page && site.pageStep <= 0) break;
-            if (page >= 10 || cands.size() >= size_t(s_.maxPerQuery)) break;
+            if (page >= 10 || cands.size() >= size_t(s_.maxPerQuery) || listed >= s_.maxPerQuery) break;
             std::string url = fill(site.urlTemplate, q);
             replaceAll(url, "{start}", std::to_string(page * site.pageStep));
             if (page == 0) say("[" + site.name + "] searching: " + q);
@@ -137,11 +138,18 @@ private:
                 if (page == 0) say("[" + site.name + "] no response (blocked or URL scheme changed): " + q);
                 break;
             }
+            if (site.listingOnly) {
+                const int found = scanListingPage(site, url, html);
+                listed += found;
+                if (!found) break;  // page added nothing new
+                continue;
+            }
             const size_t before = cands.size();
             for (auto& c : candidatesFor(site, url, html, urls)) cands.push_back(c);
             if (cands.size() == before) break;  // page added nothing new
             if (site.pageStep <= 0) break;
         }
+        if (site.listingOnly) return;
         if (cands.size() > size_t(s_.maxPerQuery)) cands.resize(size_t(s_.maxPerQuery));
         scanPostings(site, cands);
     }
@@ -190,6 +198,66 @@ private:
             if (int(out.size()) >= s_.maxPerQuery) break;
         }
         return out;
+    }
+
+    // Text inside the element whose class attribute contains `cls` as a whole
+    // name (so "jw-hits-date" does not match "jw-hits-date-source-container").
+    static std::string classText(const std::string& html, const std::string& cls) {
+        for (size_t p = html.find(cls); p != npos; p = html.find(cls, p + 1)) {
+            const size_t after = p + cls.size();
+            if (after < html.size() &&
+                (std::isalnum(static_cast<unsigned char>(html[after])) || html[after] == '-' || html[after] == '_'))
+                continue;
+            const size_t s = html.find('>', p);
+            if (s == npos) return "";
+            const size_t e = html.find('<', s);
+            return e == npos ? "" : html.substr(s + 1, e - s - 1);
+        }
+        return "";
+    }
+
+    // Boards whose posting pages are CAPTCHA-protected (Jobworld) still list
+    // title, company and date on the result page, so the cards are turned into
+    // jobs directly instead of opening each posting.
+    int scanListingPage(const Site& site, const std::string& base, const std::string& html) {
+        int cards = 0;
+        const std::string lo = lower(html);
+        size_t pos = 0;
+        while ((pos = lo.find("jw-list-hits-item", pos)) != npos) {
+            const size_t start = html.rfind('<', pos);
+            if (start == npos) break;
+            // A card ends where the next one starts; it contains nested <li>s
+            // (the tag chips), so </li> is not a usable boundary.
+            size_t end = npos;
+            if (const size_t next = lo.find("jw-list-hits-item", pos + 1); next != npos) end = html.rfind('<', next);
+            if (end == npos) end = lo.find("</ul>", pos);
+            if (end == npos) end = html.size();
+            const std::string item = html.substr(start, end - start);
+            pos = end;
+
+            Job job;
+            job.source   = site.name;
+            job.position = trim(decodeEntities(classText(item, "jw-hits-item-headline")));
+            job.company  = trim(decodeEntities(classText(item, "jw-hits-company")));
+            job.posted   = trim(decodeEntities(classText(item, "jw-hits-date")));
+            for (auto& l : extractLinks(item, base))
+                if (l.url.find("j.go") != npos) { job.url = l.url; break; }
+            if (job.position.empty() || job.url.empty()) continue;
+            ++cards;
+
+            if (!passesWords(lower(job.position + " " + job.company + " " + stripTags(item)))) continue;
+            if (job.company.empty()) job.company = "n/a";
+            if (job.posted.empty()) job.posted = "n/a";
+
+            if (job.company != "n/a") verifyOnCompanySite(job);
+            if (s_.onlyVerified && !job.verified) {
+                say("  skipped (not found on company site): " + job.company + " - " + job.position);
+                continue;
+            }
+            if (!add(job)) continue;
+            say(std::string("  + ") + (job.verified ? "[verified] " : "[unverified] ") + job.company + " - " + job.position);
+        }
+        return cards;
     }
 
     // Adds a job once (it may be listed by several queries at the same time).

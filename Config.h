@@ -10,6 +10,7 @@ struct Site {
     std::string urlTemplate; // {q} {qslug} {plz} {km} {mi} {start}
     int pageStep = 0;        // >0: also fetch {start}=pageStep, 2*pageStep, ... 
     bool enabled = true;
+    bool listingOnly = false; // result page already carries title, company and date
 };
 
 struct Settings {
@@ -31,7 +32,10 @@ inline std::vector<Site> defaultSites() {
         {"LinkedIn",   "linkedin.com",  "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords={q}&location={plz}%20Germany&distance={mi}&start={start}", 10},
         {"StepStone",  "stepstone.de",  "https://www.stepstone.de/jobs/{qslug}/in-{plz}?radius={km}"},
         {"Jobware",    "jobware.de",    "https://www.jobware.de/jobsuche?jw_jobname={q}&jw_jobort={plz}&jw_ort_distance={km}"},
-        {"Jobworld",   "jobworld.de",   "https://www.jobworld.de/jobs?query={q}&location={plz}&radius={km}"},
+        // Result cards carry title, company and date, but the job links (j.go)
+        // redirect to a CAPTCHA, so this board is read from the result list.
+        {"Jobworld",   "jobworld.de",   "https://www.jobworld.de/jobsuche?job={q}&l={plz}&r={km}&start={start}", 10,
+         /*enabled=*/true, /*listingOnly=*/true},
         {"Jobsora",    "jobsora.com",   "https://de.jobsora.com/jobs?q={q}&l={plz}&radius={km}"},
         {"Heise Jobs", "jobs.heise.de", "https://jobs.heise.de/jobs?q={q}&location={plz}&radius={km}"},
         {"Jobtensor",  "jobtensor.com", "https://jobtensor.com/de/search?keywords={q}&location={plz}"},
